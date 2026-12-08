@@ -1,3 +1,22 @@
+local persist_file = vim.fn.stdpath("state") .. "/colorscheme"
+local previewing = false
+
+local function read_saved()
+  local ok, lines = pcall(vim.fn.readfile, persist_file)
+  if ok and lines[1] and lines[1] ~= "" then
+    return lines[1]
+  end
+  return "railscasts"
+end
+
+local function save_colorscheme(name)
+  if previewing or not name or name == "" then
+    return
+  end
+  vim.fn.mkdir(vim.fn.stdpath("state"), "p")
+  vim.fn.writefile({ name }, persist_file)
+end
+
 -- Load a theme plugin so `require()` works during picker preview.
 local function load_theme_plugin(name)
   local ok, Config = pcall(require, "lazy.core.config")
@@ -18,19 +37,35 @@ local function load_theme_plugin(name)
   end
 end
 
-local function apply_colorscheme(name)
+local function apply_colorscheme(name, opts)
+  opts = opts or {}
   if not name or name == "" then
     return
   end
   load_theme_plugin(name)
+  local prev = previewing
+  previewing = opts.preview == true
   pcall(vim.cmd.colorscheme, name)
+  previewing = prev
+  if opts.persist then
+    save_colorscheme(name)
+  end
 end
+
+vim.api.nvim_create_autocmd("ColorScheme", {
+  group = vim.api.nvim_create_augroup("persist_colorscheme", { clear = true }),
+  callback = function(ev)
+    save_colorscheme(ev.match)
+  end,
+})
 
 return {
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "default",
+      colorscheme = function()
+        apply_colorscheme(read_saved())
+      end,
     },
   },
 
@@ -75,13 +110,13 @@ return {
                     if not ctx.preview.state.colorscheme then
                       return
                     end
-                    apply_colorscheme(ctx.preview.state.colorscheme)
+                    apply_colorscheme(ctx.preview.state.colorscheme, { preview = true })
                     vim.o.background = ctx.preview.state.background
                   end)
                 end, { win = true })
               end
               vim.schedule(function()
-                apply_colorscheme(ctx.item.text)
+                apply_colorscheme(ctx.item.text, { preview = true })
               end)
               Snacks.picker.preview.file(ctx)
             end,
@@ -90,7 +125,7 @@ return {
               if item then
                 picker.preview.state.colorscheme = nil
                 vim.schedule(function()
-                  apply_colorscheme(item.text)
+                  apply_colorscheme(item.text, { persist = true })
                 end)
               end
             end,
